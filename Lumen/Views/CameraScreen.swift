@@ -474,6 +474,7 @@ private struct HintLine: View {
     }
 
     private func content() -> (String, Color) {
+        if framing.scanning { return ("Recherche de la prise de vue…", Theme.accent) }
         if let hint = framing.hint {
             return (hint, framing.aligned ? Theme.ok : Theme.accent)
         }

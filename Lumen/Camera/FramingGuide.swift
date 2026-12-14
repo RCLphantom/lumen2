@@ -147,6 +147,19 @@ final class FramingGuide: ObservableObject {
     @Published private(set) var hint: String?
     @Published private(set) var aligned = false
     @Published private(set) var scanning = false
+    @Published private(set) var readiness: Readiness = .searching
+
+    enum Readiness: Equatable { case searching, holdStill, ready }
+
+    /// Étape affichée : cherche le cadre, demande de rester immobile, ou prêt (déclenchement).
+    func setReadiness(_ r: Readiness) {
+        readiness = r
+        switch r {
+        case .searching: break
+        case .holdStill: hint = "Maintiens le téléphone immobile."
+        case .ready: hint = "Prêt. Ne bouge plus."
+        }
+    }
 
     func setScanning(_ value: Bool) { scanning = value }
 
@@ -176,6 +189,7 @@ final class FramingGuide: ObservableObject {
     }
 
     func reset() {
+        readiness = .searching
         phase = .idle
         target = nil
         hint = nil

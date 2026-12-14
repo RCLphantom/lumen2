@@ -23,6 +23,8 @@ final class AppSettings: ObservableObject {
     @Published var reviewAfterShot: Bool { didSet { defaults.set(reviewAfterShot, forKey: "review") } }
     /// Enregistre aussi la photo d'origine (non retouchée) quand tu valides une retouche.
     @Published var keepOriginal: Bool { didSet { defaults.set(keepOriginal, forKey: "keepOriginal") } }
+    /// Déclenche tout seul quand le cadre est stable et aligné (comme l'app de référence).
+    @Published var autoShutter: Bool { didSet { defaults.set(autoShutter, forKey: "autoShutter") } }
     @Published var lastFrameRaw: String { didSet { defaults.set(lastFrameRaw, forKey: "lastFrame") } }
 
     var lastFrame: FrameStyle {
@@ -44,6 +46,7 @@ final class AppSettings: ObservableObject {
         saveToLumenAlbum = flag("lumenAlbum", true)
         reviewAfterShot = flag("review", true)
         keepOriginal = flag("keepOriginal", false)
+        autoShutter = flag("autoShutter", true)
         lastFrameRaw = d.string(forKey: "lastFrame") ?? FrameStyle.card.rawValue
         Haptics.enabled = hapticsEnabled
     }

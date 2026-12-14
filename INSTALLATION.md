@@ -49,3 +49,8 @@ Dans `project.yml`, change `PRODUCT_BUNDLE_IDENTIFIER` (ex. `com.tonprenom.lumen
 
 Voir **docs/INSTALLATION-SAFARI.md** : explication des options réelles (TestFlight, AltStore, etc.) et pourquoi
 un téléchargement « façon site de serveur privé » n'est pas une installation propre.
+
+## Méthode recommandée : AltStore
+
+Voir **docs/INSTALLATION-ALTSTORE.md** : installation propre avec AltServer (gratuit, officiel),
+renouvellement automatique chaque semaine, sans Sideloadly.

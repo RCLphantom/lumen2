@@ -20,6 +20,7 @@ struct SettingsView: View {
                     }
                     Toggle("Ouvrir l'éditeur après chaque photo", isOn: $settings.reviewAfterShot)
                     Toggle("Garder aussi l'original non retouché", isOn: $settings.keepOriginal)
+                    Toggle("Déclenchement auto quand le cadre est prêt", isOn: $settings.autoShutter)
                     Toggle("Classer dans l'album « LUMEN »", isOn: $settings.saveToLumenAlbum)
                     Toggle("Retour haptique", isOn: $settings.hapticsEnabled)
                 }

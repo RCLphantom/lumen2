@@ -53,6 +53,11 @@ final class CameraManager: NSObject, ObservableObject {
     private var lastTrackedPublish: CFTimeInterval = 0
     private var lostFrames = 0
     private var zoomBeforeFraming: CGFloat?
+    private var lastCenter: CGPoint?
+    private var lastSide: CGFloat = 0
+    private var stableSince: CFTimeInterval?
+    private var autoFiredForLock = false
+    private var lastZoomAdjust: CFTimeInterval = 0
 
     weak var settings: AppSettings?
     private var settingsCancellable: AnyCancellable?
@@ -331,14 +336,14 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     /// Zoom exprimé comme sur l'app Appareil photo (1 = objectif principal).
-    func setZoom(display: CGFloat, animated: Bool = false) {
+    func setZoom(display: CGFloat, animated: Bool = false, rate: Float = 8) {
         sessionQueue.async { [weak self] in
             guard let self, let d = self.activeDevice else { return }
             let maxFactor = min(d.maxAvailableVideoZoomFactor, self.zoomBase * 10)
             let factor = min(max(display * self.zoomBase, d.minAvailableVideoZoomFactor), maxFactor)
             try? d.configure { dev in
                 if animated {
-                    dev.ramp(toVideoZoomFactor: factor, withRate: 8)
+                    dev.ramp(toVideoZoomFactor: factor, withRate: rate)
                 } else {
                     dev.videoZoomFactor = factor
                 }
@@ -714,24 +719,27 @@ final class CameraManager: NSObject, ObservableObject {
         let visible = ViewGeometry.visibleRect(bufferAspect: currentBufferAspect, viewAspect: aspect.portraitRatio)
         tracker.start(rect: ViewGeometry.viewToBuffer(viewRect, visible: visible))
         lostFrames = 0
+        lastCenter = nil
+        lastSide = 0
+        stableSince = nil
+        autoFiredForLock = false
+        lastZoomAdjust = 0
+        if zoomBeforeFraming == nil { zoomBeforeFraming = zoomDisplay }
         framing.lock(viewRect)
         Haptics.select()
-
         let advice = FramingMath.advice(target: viewRect, zoom: Double(zoomDisplay), maxZoom: maxDisplayZoom)
         framing.update(viewRect, advice: advice)
-        if advice.safeMultiplier > 1.05 {
-            if zoomBeforeFraming == nil { zoomBeforeFraming = zoomDisplay }
-            let newZoom = min(maxDisplayZoom, Double(zoomDisplay) * advice.safeMultiplier)
-            setZoom(display: CGFloat(newZoom), animated: true)
-        }
     }
 
     func resetFraming() {
         tracker.stop()
         framing.reset()
+        lastCenter = nil
+        stableSince = nil
+        autoFiredForLock = false
         if let z = zoomBeforeFraming {
             zoomBeforeFraming = nil
-            setZoom(display: z, animated: true)
+            setZoom(display: z, animated: true, rate: 2.5)
         }
         Haptics.tap()
     }
@@ -752,7 +760,11 @@ final class CameraManager: NSObject, ObservableObject {
         currentBufferAspect = bufferAspect
         if confidence < 0.25 {
             lostFrames += 1
-            if lostFrames > 8 { framing.lost() }
+            if lostFrames > 8 {
+                framing.lost()
+                lastCenter = nil
+                stableSince = nil
+            }
             return
         }
         lostFrames = 0
@@ -760,6 +772,58 @@ final class CameraManager: NSObject, ObservableObject {
         let inView = ViewGeometry.bufferToView(rect, visible: visible)
         let advice = FramingMath.advice(target: inView, zoom: Double(zoomDisplay), maxZoom: maxDisplayZoom)
         framing.update(inView, advice: advice)
+        smoothZoom(toward: inView)
+        updateReadiness(for: inView, aligned: advice.aligned)
+    }
+
+    /// Zoom continu : tant que le cadre ne remplit pas le viseur, on se rapproche par étapes
+    /// de la moitié du chemin (en échelle logarithmique) et on attend que la rampe matérielle finisse.
+    private func smoothZoom(toward rect: CGRect) {
+        let now = CACurrentMediaTime()
+        guard now - lastZoomAdjust > 0.45 else { return }
+        if activeDevice?.isRampingVideoZoom == true { return }
+        let side = Double(max(rect.width, rect.height))
+        guard side > 0.01 else { return }
+        let fit = 1.0 / side
+        guard abs(fit - 1) > 0.04 else { return }
+        let next = min(maxDisplayZoom, max(0.5, Double(zoomDisplay) * pow(fit, 0.5)))
+        guard abs(next - Double(zoomDisplay)) > 0.02 else { return }
+        lastZoomAdjust = now
+        setZoom(display: CGFloat(next), animated: true, rate: 2.5)
+    }
+
+    /// Stabilité : le cadre doit être aligné et presque immobile pendant ~0,8 s avant « Prêt ».
+    private func updateReadiness(for rect: CGRect, aligned: Bool) {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let side = max(rect.width, rect.height)
+        var motion: CGFloat = 1
+        if let last = lastCenter {
+            motion = hypot(center.x - last.x, center.y - last.y) + abs(side - lastSide)
+        }
+        lastCenter = center
+        lastSide = side
+
+        guard aligned else {
+            stableSince = nil
+            framing.setReadiness(.searching)
+            return
+        }
+        guard motion < 0.006 else {
+            stableSince = nil
+            framing.setReadiness(.holdStill)
+            return
+        }
+        let now = CACurrentMediaTime()
+        if stableSince == nil { stableSince = now }
+        guard now - (stableSince ?? now) > 0.8 else {
+            framing.setReadiness(.holdStill)
+            return
+        }
+        framing.setReadiness(.ready)
+        if (settings?.autoShutter ?? true), !autoFiredForLock, !isCapturing, countdown == nil {
+            autoFiredForLock = true
+            shutterPressed()
+        }
     }
 
     // MARK: Déclencheur
